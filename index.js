@@ -1,72 +1,120 @@
+require('dotenv').config()
+
 const express = require('express')
 const app = express()
 const cors = require('cors')
+// const mongoose = require('mongoose')
+const Person = require('./models/person')
+
+
 
 app.use(cors())
 app.use(express.static('dist'))
+app.use(express.json())
 
 var morgan = require('morgan')
 app.use(morgan('tiny'))
 
 
 
-const persons = [
-  { id: 1, name: 'Arto Hellas', number: '040-123456' },
-  { id: 2, name: 'Ada Lovelace', number: '39-44-5323523' },
-  { id: 3, name: 'Dan Abramov', number: '12-43-234345' },
-  { id: 4, name: 'Mary Poppendieck', number: '39-23-6423122' }
-]
+
+
+
 
 app.get('/api/persons', (req, res) => {
-  res.json(persons)
+  Person.find({}).then(persons => {
+    res.json(persons)
+  })
 })
 
 app.get('/info', (req, res) => {
-  res.send(`<p>Phonebook has info for ${persons.length} people</p><p>${new Date()}</p>`)
+  Person.countDocuments({}).then(count => {
+    res.send(`<p>Phonebook has info for ${count} people</p><p>${new Date()}</p>`)
+  })
 })
 
 app.get('/api/persons/:id', (req, res) => {
-    const person = persons.find(person => person.id === Number(req.params.id))
-    if (person) {
+  Person.findById(req.params.id)
+    .then(person => {
+      if (person) {
         res.json(person)
-    } else {
+      } else {
         res.status(404).send({ error: 'Person not found' })
-    }
+      }
+    })
+    .catch(error => next(error))
 })
 
-app.delete('/api/persons/:id', (req, res) => {
-    const personIndex = persons.findIndex(person => person.id === Number(req.params.id))
-    if (personIndex !== -1) {
-        persons.splice(personIndex, 1)
+app.delete('/api/persons/:id', (req, res, next) => {
+  Person.findByIdAndDelete(req.params.id)
+    .then(result => {
+      if (result) {
         res.status(204).end()
-    } else {
+      } else {
         res.status(404).send({ error: 'Person not found' })
-    }
+      }
+    })
+    .catch(error => next(error))
 })
+
+
 
 app.post('/api/persons', (req, res) => {
-    console.log('Request Body:', req.body)
-    const newPerson = req.body
-    if (!newPerson.name) {
-        return res.status(400).send({ error: 'Name is required' })
-    }
-    if( !newPerson.number) {
-        return res.status(400).send({ error: 'Number is required' })
+  const { name, number } = req.body
+  if (!name) {
+    return res.status(400).send({ error: 'Name is required' })
+  }
+  if (!number) {
+    return res.status(400).send({ error: 'Number is required' })
+  }
+
+  Person.findOne({ name }).then(existing => {
+    if (existing) {
+      return res.status(400).send({ error: 'Name must be unique' })
     }
 
-    if (persons.find(p => p.name === newPerson.name)) {
-        return res.status(400).send({ error: 'Name must be unique' })
-    }
-
-    newPerson.id = persons.length > 0 ? Math.max(...persons.map(p => p.id)) + 1 : 1
-    persons.push(newPerson)
-    res.status(201).json(newPerson)
+    const person = new Person({ name, number })
+    person.save().then(savedPerson => {
+      res.status(201).json(savedPerson)
+    })
+  })
 })
 
+app.put('/api/persons/:id', (req, res, next) => {
+  const { number } = req.body
 
-    
+  if (!number) {
+    return res.status(400).send({ error: 'Number is required' })
+  }
 
-const PORT = process.env.PORT || 3001
+  Person.findByIdAndUpdate(
+    req.params.id,
+    { number },
+    { new: true, runValidators: true, context: 'query' }
+  )
+    .then(updatedPerson => {
+      if (updatedPerson) {
+        res.json(updatedPerson)
+      } else {
+        res.status(404).send({ error: 'Person not found' })
+      }
+    })
+    .catch(error => next(error))
+})
+
+const errorHandler = (error, req, res, next) => {
+  console.error(error.message)
+  if (error.name === 'CastError') {
+    return res.status(400).send({ error: 'Malformatted id' })
+  } else if (error.name === 'ValidationError') {
+    return res.status(400).send({ error: error.message })
+  }
+  next(error)
+}
+
+app.use(errorHandler)
+
+const PORT = process.env.PORT 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`)
 })
